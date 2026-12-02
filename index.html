@@ -58,6 +58,11 @@ h2{font-size:14px;color:var(--mut);margin:20px 0 8px}
 .evid .th button{position:absolute;right:0;top:0;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:1px 5px;border-radius:0 0 0 6px}
 .tk{display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin-top:2px}
 .tk input[type=checkbox]{width:20px;height:20px}
+.qk{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.qk button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:4px 10px;font-size:12px}
+.chk{margin-top:8px;padding:7px 9px;border-radius:8px;font-size:12px}
+.chk.ok{background:var(--g2);color:var(--g)}
+.chk.ng{background:var(--yel);color:#8a6500}
 .ev{border:1px solid #9cc59f;background:var(--g2);color:var(--g);border-radius:14px;padding:3px 9px;font-size:12px}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-size:13px;color:#222}
@@ -137,7 +142,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
     <input type="file" id="cam" accept="image/*" capture="environment" hidden>
     <label class="sub">🖼 スマホの写真から選ぶ（複数OK）<input type="file" id="pick" accept="image/*" multiple hidden></label>
     <div id="pending"></div>
-    <h2>最近の領収書（黄色＝自動で入れた所。合っていれば「確定」）</h2>
+    <h2>最近の領収書（黄色＝自動で入れた所。🛡 の項目をその場で入れて「確定」）</h2>
     <div id="recent"><p class="meta">読み込み中…</p></div>
     <div class="links"><a id="lnk-folder" target="_blank" rel="noopener">写真のフォルダ</a><a id="lnk-sheet" target="_blank" rel="noopener">帳簿（スプレッドシート）</a></div>
     <details>
@@ -233,6 +238,19 @@ var S = { seq: 1, pending: [], recs: {}, order: [], init: null, all: null, thumb
 var MAXPX = 1600;
 var LABEL = { date: '日付', time: '時刻', payee: 'お店', amount: '金額', category: '勘定科目', payMethod: '支払方法', invoice: '登録番号', biz: 'どの仕事', people: '人数', partner: '相手（会社名・名前）' };
 var MUST_MEMO = ['交際費', '会議費', '旅費交通費'];
+var FOOD = ['交際費', '会議費'];
+var PURPOSE = { '交際費': ['商談（提案）', '紹介のお礼', '紹介の依頼', '交流会・懇親会', '情報交換', '契約のお礼'],
+  '会議費': ['商談', '打ち合わせ', '提案', '情報交換'], '旅費交通費': ['商談先へ訪問', '物件の案内', '打ち合わせ', '交流会へ'] };
+/* 税務調査で聞かれる項目がそろっているか */
+function auditMiss(o) {
+  if (o.category === '経費にしない') return [];
+  var m = [];
+  if (!o.date) m.push('日付'); if (!Number(o.amount)) m.push('金額'); if (!o.payee) m.push('お店');
+  if (!o.category) m.push('勘定科目'); if (!o.biz) m.push('どの仕事');
+  if (FOOD.indexOf(o.category) >= 0) { if (!String(o.partner || '').trim()) m.push('相手'); if (!Number(o.people)) m.push('人数'); }
+  if (MUST_MEMO.indexOf(o.category) >= 0 && !String(o.memo || '').trim()) m.push('目的');
+  return m;
+}
 var TIPS = {
   '交際費': '例）〇〇社 △△様と会食（新規案件の相談）2名',
   '会議費': '例）〇〇社 △△様と打ち合わせ（企画の確認）',
@@ -401,6 +419,7 @@ function closeCam() {
   $('vid').srcObject = null;
   $('camwrap').hidden = true;
   document.body.style.overflow = '';
+  if (CAM.n) { var rc = $('recent'); if (rc) rc.scrollIntoView({ behavior: 'smooth' }); toast('撮った領収書に、目的・相手・人数をその場で入れてください'); }
 }
 function setMode(m) {
   CAM.mode = m;
@@ -713,12 +732,36 @@ function cardHtml(o) {
     '<div class="f w"><label class="tk"><input type="checkbox" data-tk="1"' + (o.tatekae ? ' checked' : '') + dis + '>立替（あとで取引先に請求する・領収書を渡す）</label>' +
     (o.tatekae || o.tkOpen ? '<input data-k="tatekae" placeholder="請求する先（例：EDIN）" value="' + esc(o.tatekae) + '"' + dis + '>' +
       (o.settled ? '<span class="meta">精算済み（' + esc(o.settled) + '）</span>' : (o.status === '確定' && o.tatekae ? '<button class="btn" data-act="settle"' + dis + '>精算された（入金あり）</button>' : '')) : '') + '</div>' +
-    '</div>' + evHtml + evidHtml(o) + '<div class="acts">' +
+    '</div>' + quickHtml(o, dis) + evHtml + evidHtml(o) + auditHtml(o) + '<div class="acts">' +
     (o.status === '確定'
       ? '<button class="btn" data-act="save"' + dis + '>保存</button><button class="btn" data-act="unconfirm"' + dis + '>確定を外す</button>'
       : '<button class="btn p" data-act="confirm"' + dis + '>確定</button><button class="btn" data-act="save"' + dis + '>保存</button>') +
     '<button class="btn" data-act="rot"' + dis + '>↻ 回して読む</button>' +
     '<button class="btn d" data-act="del"' + dis + '>削除</button></div></div>';
+}
+function quickHtml(o, dis) {
+  if (o.status === '確定' || o.category === '経費にしない') return '';
+  var h = '';
+  var ps = PURPOSE[o.category];
+  if (ps) h += '<div class="qk"><span class="meta">目的：</span>' + ps.map(function (p) { return '<button data-act="qp" data-v="' + esc(p) + '"' + dis + '>' + esc(p) + '</button>'; }).join('') + '</div>';
+  if (FOOD.indexOf(o.category) >= 0) h += '<div class="qk"><span class="meta">人数：</span>' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<button data-act="qn" data-v="' + n + '"' + dis + '>' + n + '名</button>'; }).join('') + '</div>';
+  var ps2 = recentPartners(o.partner);
+  if (FOOD.indexOf(o.category) >= 0 && ps2.length) h += '<div class="qk"><span class="meta">最近の相手：</span>' + ps2.map(function (p) { return '<button data-act="qa" data-v="' + esc(p) + '"' + dis + '>' + esc(p) + '</button>'; }).join('') + '</div>';
+  return h;
+}
+function recentPartners(cur) {
+  var seen = {}, out = [];
+  (S.all || []).concat(Object.keys(S.recs).map(function (k) { return S.recs[k]; })).forEach(function (x) {
+    var p = String(x.partner || '').trim(); if (p && p !== cur && !seen[p]) { seen[p] = 1; out.push(p); }
+  });
+  return out.slice(0, 6);
+}
+function auditHtml(o) {
+  if (o.category === '経費にしない') return '';
+  var m = auditMiss(o);
+  var ev = (o.evidence || []).length;
+  if (!m.length) return '<div class="chk ok">🛡 税務調査で聞かれる項目はそろっています' + (ev ? '（証拠' + ev + '枚）' : '。アポのLINE・メールのスクショもあると安心') + '</div>';
+  return '<div class="chk ng">🛡 あと：' + esc(m.join('・')) + ' を入れると税務調査でも説明できます</div>';
 }
 function evidHtml(o) {
   var ev = o.evidence || [];
@@ -795,7 +838,8 @@ function onInput(e) {
   var card = e.target.closest('.card'); var o = card && S.recs[card.getAttribute('data-id')]; if (!o) return;
   o[k] = e.target.value;
   if (o.auto && o.auto.indexOf(k) >= 0) { o.auto.splice(o.auto.indexOf(k), 1); e.target.parentNode.classList.remove('auto'); }
-  if (k === 'category' && e.type === 'change') refresh(o.id);
+  if ((k === 'category' || k === 'biz') && e.type === 'change') refresh(o.id);
+  else if (e.type === 'change' && card) { var bx = card.querySelector('.chk'); if (bx) { var t2 = document.createElement('div'); t2.innerHTML = auditHtml(o); if (t2.firstChild) bx.parentNode.replaceChild(t2.firstChild, bx); } }
   if (k === 'date' && e.type === 'change') loadEvents([o]);
 }
 function onClick(e) {
@@ -816,6 +860,9 @@ function onClick(e) {
     if (!o.category) { var c = suggestFromEvent(t); if (c) { o.category = c; o.reason = '予定「' + t + '」から' + c + 'を提案'; } }
     refresh(id); return;
   }
+  if (act === 'qp') { var pv = b.getAttribute('data-v'); o.memo = o.memo ? (o.memo.indexOf(pv) < 0 ? pv + '／' + o.memo : o.memo) : pv; refresh(id); return; }
+  if (act === 'qn') { o.people = b.getAttribute('data-v'); refresh(id); return; }
+  if (act === 'qa') { o.partner = b.getAttribute('data-v'); refresh(id); return; }
   if (act === 'evdel') {
     if (b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = '消す?'; return; }
     call('deleteEvidence', id, b.getAttribute('data-f')).then(function (r) { putRec(r); refresh(id); toast('証拠を消しました'); }).catch(function (err) { toast(errMsg(err)); });
@@ -826,6 +873,7 @@ function onClick(e) {
   if (act === 'save' || act === 'confirm' || act === 'unconfirm') {
     if (act === 'confirm' && (!o.date || !Number(o.amount))) { toast('日付と金額を入れてから確定してください'); return; }
     if (act === 'confirm' && !o.category) { toast('勘定科目を選んでください（私用なら「経費にしない」）'); return; }
+    if (act === 'confirm' && o.category !== '経費にしない' && auditMiss(o).length) { toast('あと「' + auditMiss(o).join('・') + '」を入れてから確定してください（税務調査対策）'); refresh(id); return; }
     if (act === 'confirm' && o.tkOpen && !String(o.tatekae || '').trim()) { toast('立替の請求先を入れてください'); return; }
     if (act === 'confirm' && needMemo(o)) { toast(o.category + 'は「誰と・何の用事か」を書いてから確定してください（税務調査で聞かれます）'); refresh(id); return; }
     var v = { id: id, date: o.date, payee: o.payee, amount: o.amount, category: o.category, payMethod: o.payMethod,
