@@ -58,6 +58,7 @@ h2{font-size:14px;color:var(--mut);margin:20px 0 8px}
 .evid .th button{position:absolute;right:0;top:0;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:1px 5px;border-radius:0 0 0 6px}
 .tk{display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin-top:2px}
 .tk input[type=checkbox]{width:20px;height:20px}
+.tk.st{margin-top:8px}.stl{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:4px}.stl input{max-width:170px}
 .qk{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .qk button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:4px 10px;font-size:12px}
 .chk{margin-top:8px;padding:7px 9px;border-radius:8px;font-size:12px}
@@ -847,7 +848,8 @@ function cardHtml(o) {
     fieldHtml(o, 'memo', '<input data-k="memo" placeholder="' + esc(TIPS[o.category] || '例）〇〇社 △△様と打ち合わせ') + '" value="' + esc(o.memo) + '"' + dis + '>', true) +
     '<div class="f w"><label class="tk"><input type="checkbox" data-tk="1"' + (o.tatekae ? ' checked' : '') + dis + '>立替（あとで取引先に請求する・領収書を渡す）</label>' +
     (o.tatekae || o.tkOpen ? '<input data-k="tatekae" list="dl-tk" placeholder="請求する先（例：EDIN）" value="' + esc(o.tatekae) + '"' + dis + '>' +
-      (o.settled ? '<span class="meta">精算済み（' + esc(o.settled) + '）</span>' : (o.status === '確定' && o.tatekae ? '<button class="btn" data-act="settle"' + dis + '>精算された（入金あり）</button>' : '')) : '') + '</div>' +
+      '<label class="tk st"><input type="checkbox" data-stl="1"' + (o.settled ? ' checked' : '') + dis + '>精算済み（もうお金を返してもらった）</label>' +
+      (o.settled ? '<div class="stl">精算日 <input type="date" data-k="settled" value="' + esc(o.settled) + '"' + dis + '><span class="meta">保存・確定で反映</span></div>' : '') : '') + '</div>' +
     '</div>' + quickHtml(o, dis) + evHtml + evidHtml(o) + auditHtml(o) + '<div class="acts">' +
     (o.status === '確定'
       ? '<button class="btn" data-act="save"' + dis + '>保存</button><button class="btn" data-act="unconfirm"' + dis + '>確定を外す</button>'
@@ -951,6 +953,12 @@ function onInput(e) {
     if (e.type !== 'change') return;
     var cx = t.closest('.card'), ox = cx && S.recs[cx.getAttribute('data-id')]; if (!ox || !t.value) return;
     ox.evDate = t.value; loadEventsFor(t.value, ox.id); return;
+  }
+  if (t.getAttribute && t.getAttribute('data-stl')) {
+    if (e.type !== 'change') return;
+    var cs = t.closest('.card'), os = cs && S.recs[cs.getAttribute('data-id')]; if (!os) return;
+    os.settled = t.checked ? (os.settled || today()) : '';
+    refresh(os.id); return;
   }
   if (t.getAttribute && (t.getAttribute('data-tk') || t.getAttribute('data-evid'))) {
     if (e.type !== 'change') return;
