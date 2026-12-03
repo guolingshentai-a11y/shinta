@@ -22,7 +22,7 @@ header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid v
 .hrow h1{margin:0;font-size:17px;color:var(--g)}
 #today{font-size:12px;color:var(--mut)}
 nav{display:flex}
-nav button{flex:1;border:0;background:none;padding:9px 0;font-size:15px;color:var(--mut);border-bottom:3px solid transparent}
+nav button{flex:1;border:0;background:none;padding:9px 0;font-size:14px;color:var(--mut);border-bottom:3px solid transparent}
 nav button.on{color:var(--g);border-bottom-color:var(--g);font-weight:bold}
 main{padding:12px 12px 40px;max-width:560px;margin:0 auto}
 .shoot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;height:34vh;min-height:190px;max-height:300px;border-radius:18px;background:var(--g);color:#fff;font-size:26px;font-weight:bold;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.15);user-select:none}
@@ -63,6 +63,9 @@ h2{font-size:14px;color:var(--mut);margin:20px 0 8px}
 .chk{margin-top:8px;padding:7px 9px;border-radius:8px;font-size:12px}
 .chk.ok{background:var(--g2);color:var(--g)}
 .chk.ng{background:var(--yel);color:#8a6500}
+#b-q{flex:1 1 100%;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.claim{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+.claim h3{margin:0 0 6px;font-size:16px;display:flex;justify-content:space-between}
 .ev{border:1px solid #9cc59f;background:var(--g2);color:var(--g);border-radius:14px;padding:3px 9px;font-size:12px}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-size:13px;color:#222}
@@ -131,7 +134,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
 <body>
 <header>
   <div class="hrow"><h1>領収書カメラ</h1><span id="today">読み込み中…</span></div>
-  <nav><button data-v="shoot" class="on">撮る</button><button data-v="book">帳簿</button><button data-v="bank">銀行</button><button data-v="kessan">決算</button></nav>
+  <nav><button data-v="shoot" class="on">撮る</button><button data-v="book">履歴</button><button data-v="claim">請求</button><button data-v="bank">銀行</button><button data-v="kessan">決算</button></nav>
 </header>
 <main>
   <section id="v-shoot">
@@ -142,7 +145,8 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
     <input type="file" id="cam" accept="image/*" capture="environment" hidden>
     <label class="sub">🖼 スマホの写真から選ぶ（複数OK）<input type="file" id="pick" accept="image/*" multiple hidden></label>
     <div id="pending"></div>
-    <h2>最近の領収書（黄色＝自動で入れた所。🛡 の項目をその場で入れて「確定」）</h2>
+    <h2>今日撮った領収書（黄色＝自動で入れた所。🛡 の項目をその場で入れて「確定」）</h2>
+    <div id="past-note"></div>
     <div id="recent"><p class="meta">読み込み中…</p></div>
     <div class="links"><a id="lnk-folder" target="_blank" rel="noopener">写真のフォルダ</a><a id="lnk-sheet" target="_blank" rel="noopener">帳簿（スプレッドシート）</a></div>
     <details>
@@ -154,14 +158,19 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
   </section>
 
   <section id="v-book" hidden>
-    <div class="bar"><select id="b-month"></select><button class="btn" id="b-reload">更新</button></div>
+    <div class="bar"><input id="b-q" type="search" placeholder="🔍 店名・相手・メモ・請求先で検索"><select id="b-month"></select><select id="b-biz"></select><select id="b-cat"></select><button class="btn" id="b-reload">更新</button></div>
     <div class="total" id="b-total"></div>
     <table id="b-table"></table>
     <div class="filter" id="b-filter">
-      <button data-f="all" class="on">すべて</button><button data-f="need">要確認</button><button data-f="done">確定</button><button data-f="private">経費にしない</button>
+      <button data-f="all" class="on">すべて</button><button data-f="need">要確認</button><button data-f="done">確定</button><button data-f="private">経費にしない</button><button data-f="tk">立替</button>
     </div>
     <div id="b-list"></div>
     <p class="meta">勘定科目は自動で入れた「案」です。交際費・会議費・旅費交通費は「誰と・何の用事か」を書かないと確定できません（税務調査で聞かれるところです）。迷うものは税理士に確認してください。</p>
+  </section>
+
+  <section id="v-claim" hidden>
+    <p class="meta">「立替（あとで取引先に請求）」にした領収書を、請求先ごとにまとめています。精算書を作って送り、入金されたら「入金された」を押してください（仕訳も自動で入ります）。</p>
+    <div id="c-list"><p class="meta">読み込み中…</p></div>
   </section>
 
   <section id="v-bank" hidden>
@@ -230,17 +239,19 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
     <button class="btn p" id="key-ok">はじめる</button>
   </div>
 </div>
+<datalist id="dl-tk"></datalist>
 <div id="toast"></div>
 
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbxh_AiQguv3i7kMablZL-oNU7pvU9nLLt071PpdZosGdRGTx6qjZ4oPxja2ydM-tn1u/exec';
-var S = { seq: 1, pending: [], recs: {}, order: [], init: null, all: null, thumbs: {}, view: 'shoot', bf: 'all', bank: null, rot: {}, ev: {}, books: null, key: '' };
+var S = { seq: 1, pending: [], recs: {}, order: [], init: null, all: null, thumbs: {}, view: 'shoot', bf: 'all', bank: null, rot: {}, ev: {}, books: null, key: '', sess: {}, bf: 'all' };
 var MAXPX = 1600;
 var LABEL = { date: '日付', time: '時刻', payee: 'お店', amount: '金額', category: '勘定科目', payMethod: '支払方法', invoice: '登録番号', biz: 'どの仕事', people: '人数', partner: '相手（会社名・名前）' };
-var MUST_MEMO = ['交際費', '会議費', '旅費交通費'];
+var MUST_MEMO = ['交際費', '会議費', '旅費交通費', '諸会費'];
 var FOOD = ['交際費', '会議費'];
 var PURPOSE = { '交際費': ['商談（提案）', '紹介のお礼', '紹介の依頼', '交流会・懇親会', '情報交換', '契約のお礼'],
-  '会議費': ['商談', '打ち合わせ', '提案', '情報交換'], '旅費交通費': ['商談先へ訪問', '物件の案内', '打ち合わせ', '交流会へ'] };
+  '会議費': ['商談', '打ち合わせ', '提案', '情報交換'],
+  '諸会費': ['交流会の参加費', '経営者の会の会費', '異業種交流会'], '旅費交通費': ['商談先へ訪問', '物件の案内', '打ち合わせ', '交流会へ'] };
 /* 税務調査で聞かれる項目がそろっているか */
 function auditMiss(o) {
   if (o.category === '経費にしない') return [];
@@ -261,7 +272,8 @@ var TIPS = {
   '研修費': '例）〇〇セミナー参加費',
   '広告宣伝費': '例）SNS広告（〇〇の集客）',
   '外注費': '例）動画編集の外注（〇〇さん）',
-  '支払手数料': '例）振込手数料'
+  '支払手数料': '例）振込手数料',
+  '諸会費': '例）〇〇経営者交流会 参加費（新規開拓）'
 };
 var TPL = [
   { n: '売上（事業用の口座に入金された）', dr: '普通預金', cr: '売上高' },
@@ -328,7 +340,10 @@ window.addEventListener('load', function () {
       renderBook();
     };
   });
-  $('b-month').onchange = renderBook;
+  $('b-month').onchange = function () { S.bmSet = true; renderBook(); };
+  $('b-q').oninput = renderBook;
+  $('b-biz').onchange = renderBook;
+  $('b-cat').onchange = renderBook;
   $('b-reload').onclick = loadBook;
   $('k-month').onchange = renderBank;
   $('k-reload').onclick = loadBank;
@@ -365,7 +380,8 @@ function showKey() { $('keywrap').hidden = false; }
 function showView(v) {
   S.view = v;
   Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (b) { b.classList.toggle('on', b.getAttribute('data-v') === v); });
-  ['shoot', 'book', 'bank', 'kessan'].forEach(function (x) { $('v-' + x).hidden = v !== x; });
+  ['shoot', 'book', 'claim', 'bank', 'kessan'].forEach(function (x) { $('v-' + x).hidden = v !== x; });
+  if (v === 'claim') loadClaims();
   if (v === 'book') loadBook();
   if (v === 'bank') loadBank();
   if (v === 'kessan') loadBooks($('j-year').value);
@@ -584,7 +600,7 @@ function upload(it) {
   call('savePhoto', { data: it.data }).then(function (o) {
     S.pending.splice(S.pending.indexOf(it), 1);
     o.preview = it.preview;
-    putRec(o); S.order.unshift(o.id);
+    putRec(o); S.order.unshift(o.id); S.sess[o.id] = 1;
     if (S.init) S.init.todayCount++;
     renderPending(); renderRecent(); updateCount();
     if (CAM.stream) $('cam-n').textContent = CAM.n + '枚 保存済み';
@@ -670,12 +686,30 @@ function loadEvents(list) {
     S.ev[d] = null;
     call('getEvents', d).then(function (evs) {
       S.ev[d] = evs || [];
+      Object.keys(S.recs).forEach(function (id) { if (S.recs[id].date === d) autoFromEvent(S.recs[id]); });
       Object.keys(S.recs).forEach(function (id) { if (S.recs[id].date === d && S.recs[id].status !== '確定') refresh(id); });
     }).catch(function () { S.ev[d] = []; });
   });
 }
+function toMin(t) { var m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; }
+/* レシートの時刻に近い予定を、目的（メモ）に自動で入れる（黄色。違えば消してOK） */
+function autoFromEvent(o) {
+  if (o.status === '確定' || String(o.memo || '').trim() || o.evTried) return;
+  o.evTried = true;
+  var t = toMin(o.time); if (t < 0) return;
+  var best = null, bd = 1e9;
+  (S.ev[o.date] || []).forEach(function (e) {
+    if (e.time === '終日') return;
+    var st = toMin(e.time), en = e.end ? toMin(e.end) : st + 60;
+    if (t >= st - 30 && t <= en + 90) { var df = Math.abs(t - st); if (df < bd) { bd = df; best = e; } }
+  });
+  if (!best) return;
+  o.memo = best.title; o.auto = (o.auto || []).concat(['memo']); o.evAuto = best.time + ' ' + best.title;
+  if (!o.category) { var c = suggestFromEvent(best.title); if (c) { o.category = c; o.auto.push('category'); o.reason = '予定「' + best.title + '」から' + c + 'を提案'; } }
+}
 function suggestFromEvent(t) {
   if (/会食|懇親|飲み会|交流会|食事会|忘年会|新年会/.test(t)) return '交際費';
+  if (/セミナー|勉強会|講座/.test(t)) return '研修費';
   if (/打ち合わせ|打合せ|商談|MTG|ミーティング|面談|定例|会議/i.test(t)) return '会議費';
   return '';
 }
@@ -712,9 +746,10 @@ function cardHtml(o) {
   var info = esc((o.date || '') + (o.time ? ' ' + o.time : '')) + (o.amount ? '　<b>' + yen(o.amount) + '</b>' : '');
   var dis = o.reading ? ' disabled' : '';
   var evs = (o.status !== '確定' && S.ev[o.date]) || [];
-  var evHtml = evs.length ? '<div class="evs"><span class="meta">📅 この日の予定（押すとメモに入ります）</span>' + evs.map(function (ev) {
+  var evHtml = (o.evAuto && o.status !== '確定' ? '<div class="meta">📅 レシートの時刻に近い予定「' + esc(o.evAuto) + '」を目的に入れました（違えば直してください）</div>' : '') +
+    (evs.length ? '<div class="evs"><span class="meta">📅 この日の予定（押すとメモに入ります）</span>' + evs.map(function (ev) {
     return '<button class="ev" data-act="ev" data-t="' + esc(ev.title) + '">' + esc(ev.time + ' ' + ev.title) + '</button>';
-  }).join('') + '</div>' : '';
+  }).join('') + '</div>' : '');
   return '<div class="card ' + (o.status === '確定' ? 'done' : 'need') + '" id="c-' + esc(o.id) + '" data-id="' + esc(o.id) + '">' +
     '<div class="top"><a class="thumb" data-th="' + esc(o.fileId) + '" href="' + esc(o.url) + '" target="_blank" rel="noopener">' + img + '</a>' +
     '<div class="head">' + st + '<div>' + info + '</div><div>' + esc(o.payee) + '</div>' +
@@ -730,7 +765,7 @@ function cardHtml(o) {
     fieldHtml(o, 'partner', '<input data-k="partner" placeholder="例）株式会社〇〇 △△社長" value="' + esc(o.partner) + '"' + dis + '>', true) +
     fieldHtml(o, 'memo', '<input data-k="memo" placeholder="' + esc(TIPS[o.category] || '例）〇〇社 △△様と打ち合わせ') + '" value="' + esc(o.memo) + '"' + dis + '>', true) +
     '<div class="f w"><label class="tk"><input type="checkbox" data-tk="1"' + (o.tatekae ? ' checked' : '') + dis + '>立替（あとで取引先に請求する・領収書を渡す）</label>' +
-    (o.tatekae || o.tkOpen ? '<input data-k="tatekae" placeholder="請求する先（例：EDIN）" value="' + esc(o.tatekae) + '"' + dis + '>' +
+    (o.tatekae || o.tkOpen ? '<input data-k="tatekae" list="dl-tk" placeholder="請求する先（例：EDIN）" value="' + esc(o.tatekae) + '"' + dis + '>' +
       (o.settled ? '<span class="meta">精算済み（' + esc(o.settled) + '）</span>' : (o.status === '確定' && o.tatekae ? '<button class="btn" data-act="settle"' + dis + '>精算された（入金あり）</button>' : '')) : '') + '</div>' +
     '</div>' + quickHtml(o, dis) + evHtml + evidHtml(o) + auditHtml(o) + '<div class="acts">' +
     (o.status === '確定'
@@ -795,8 +830,12 @@ function addEvidenceFiles(id, files) {
   });
 }
 function renderRecent() {
-  var ids = S.order.slice(0, 20);
-  if (!ids.length) { $('recent').innerHTML = '<p class="meta">まだありません</p>'; return; }
+  var td = today();
+  var ids = S.order.filter(function (id) { var o = S.recs[id]; return o && (S.sess[id] || String(o.takenAt || '').slice(0, 10) === td); }).slice(0, 30);
+  var pastNeed = Object.keys(S.recs).filter(function (k) { var o = S.recs[k]; return o.status !== '確定' && !S.sess[k] && String(o.takenAt || '').slice(0, 10) !== td; }).length;
+  $('past-note').innerHTML = pastNeed ? '<p><button class="btn" id="go-past">📂 前に撮った未確定が ' + pastNeed + '件あります → 履歴で見る</button></p>' : '';
+  if ($('go-past')) $('go-past').onclick = function () { S.bf = 'need'; Array.prototype.forEach.call(document.querySelectorAll('#b-filter button'), function (x) { x.classList.toggle('on', x.getAttribute('data-f') === 'need'); }); S.bmSet = true; $('b-month').value = ''; showView('book'); };
+  if (!ids.length) { $('recent').innerHTML = '<p class="meta">今日はまだ撮っていません。前の領収書は「履歴」にあります。</p>'; return; }
   $('recent').innerHTML = ids.map(function (id) { return S.recs[id] ? cardHtml(S.recs[id]) : ''; }).join('');
   var list = ids.map(function (id) { return S.recs[id]; });
   loadThumbs(list); loadEvents(list); evThumbs(list);
@@ -907,6 +946,7 @@ function setAll(list) {
     if (old && old.parsed) o.parsed = old.parsed;
     S.recs[o.id] = o; return o;
   });
+  updateTkList();
 }
 function loadBook() {
   $('b-list').innerHTML = '<p class="meta">読み込み中…</p>';
@@ -915,15 +955,25 @@ function loadBook() {
     var months = {};
     list.forEach(function (o) { if (o.date) months[o.date.slice(0, 7)] = 1; });
     var ms = Object.keys(months).sort().reverse();
-    var cur = $('b-month').value || ms[0] || '';
-    $('b-month').innerHTML = ms.map(function (m) { return '<option value="' + m + '"' + (m === cur ? ' selected' : '') + '>' + m.replace('-', '年') + '月</option>'; }).join('') || '<option value="">データなし</option>';
+    var cur = S.bmSet ? $('b-month').value : (ms[0] || '');
+    $('b-month').innerHTML = '<option value="">すべての月</option>' + ms.map(function (m) { return '<option value="' + m + '"' + (m === cur ? ' selected' : '') + '>' + m.replace('-', '年') + '月</option>'; }).join('');
+    var I = S.init || {};
+    var bz = $('b-biz').value, ct = $('b-cat').value;
+    $('b-biz').innerHTML = opts(I.bizList || [], bz, 'すべての仕事');
+    $('b-cat').innerHTML = opts(I.categories || [], ct, 'すべての科目');
     renderBook();
   }).catch(function (e) { $('b-list').innerHTML = '<p class="meta">' + esc(errMsg(e)) + '</p>'; });
 }
 function renderBook() {
   if (!S.all) return;
-  var m = $('b-month').value;
-  var rows = S.all.filter(function (o) { return (o.date || '').slice(0, 7) === m; });
+  var m = $('b-month').value, q = String($('b-q').value || '').trim().toLowerCase(), bz = $('b-biz').value, ct = $('b-cat').value;
+  var rows = S.all.filter(function (o) {
+    if (m && (o.date || '').slice(0, 7) !== m) return false;
+    if (bz && o.biz !== bz) return false;
+    if (ct && o.category !== ct) return false;
+    if (q && [o.payee, o.partner, o.memo, o.tatekae, o.category, o.biz, o.date, o.amount].join(' ').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
   var byCat = {}, total = 0, need = 0, priv = 0, tk = 0;
   rows.forEach(function (o) {
     var a = Number(o.amount || 0);
@@ -933,7 +983,7 @@ function renderBook() {
     byCat[c] = byCat[c] || { n: 0, sum: 0 }; byCat[c].n++; byCat[c].sum += a; total += a;
     if (o.status !== '確定') need++;
   });
-  $('b-total').innerHTML = '<div class="meta">' + esc(m.replace('-', '年')) + '月の経費（「経費にしない」を除く）</div><div class="big">' + yen(total) + '</div>' +
+  $('b-total').innerHTML = '<div class="meta">' + (m ? esc(m.replace('-', '年')) + '月' : 'すべての期間') + (q || bz || ct ? '（絞り込み中）' : '') + 'の経費（「経費にしない」「立替」を除く）</div><div class="big">' + yen(total) + '</div>' +
     '<div class="meta">' + rows.length + '枚' + (need ? '／<b style="color:#8a6500">要確認 ' + need + '件</b>' : '／すべて確定') + (priv ? '／経費にしない ' + yen(priv) : '') + (tk ? '／立替（経費に入れない）' + yen(tk) : '') + '</div>';
   var cats = Object.keys(byCat).sort(function (a, b) { return byCat[b].sum - byCat[a].sum; });
   $('b-table').innerHTML = cats.length ? '<tr><th>勘定科目</th><th class="n">件数</th><th class="n">金額</th></tr>' +
@@ -942,11 +992,68 @@ function renderBook() {
     if (S.bf === 'need') return o.status !== '確定';
     if (S.bf === 'done') return o.status === '確定';
     if (S.bf === 'private') return o.category === '経費にしない';
+    if (S.bf === 'tk') return !!o.tatekae;
     return true;
   });
-  $('b-list').innerHTML = list.length ? list.map(cardHtml).join('') : '<p class="meta">該当なし</p>';
+  list = list.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+  $('b-list').innerHTML = list.length ? list.slice(0, 100).map(cardHtml).join('') + (list.length > 100 ? '<p class="meta">ほか ' + (list.length - 100) + '件（検索で絞り込んでください）</p>' : '') : '<p class="meta">該当なし</p>';
+  list = list.slice(0, 100);
   loadThumbs(list); loadEvents(list); evThumbs(list);
 }
+
+/* ---------- 請求（立替）のまとめ ---------- */
+function updateTkList() {
+  var seen = {}, out = ['EDIN', 'Givez'];
+  (S.all || []).forEach(function (o) { if (o.tatekae && out.indexOf(o.tatekae) < 0) out.push(o.tatekae); });
+  $('dl-tk').innerHTML = out.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
+}
+function loadClaims() {
+  $('c-list').innerHTML = '<p class="meta">読み込み中…</p>';
+  call('listAll').then(function (list) { setAll(list); updateTkList(); renderClaims(); })
+    .catch(function (e) { $('c-list').innerHTML = '<p class="meta">' + esc(errMsg(e)) + '</p>'; });
+}
+function renderClaims() {
+  var by = {};
+  (S.all || []).forEach(function (o) { if (o.tatekae) { (by[o.tatekae] = by[o.tatekae] || []).push(o); } });
+  var cs = Object.keys(by);
+  if (!cs.length) { $('c-list').innerHTML = '<p class="meta">立替にした領収書はまだありません。領収書のカードで「立替（あとで取引先に請求する）」にチェックを入れると、ここにまとまります。</p>'; return; }
+  var row = function (o) { return '<div class="row"><span>' + esc(String(o.date || '').slice(5).replace('-', '/')) + '　' + esc(o.payee || '') + '<br><span class="meta">' + esc([o.memo, o.partner].filter(Boolean).join('／')) + (o.status !== '確定' ? '　<b style="color:#8a6500">未確定</b>' : '') + '</span></span><b>' + yen(o.amount) + '</b></div>'; };
+  $('c-list').innerHTML = cs.map(function (c) {
+    var open = by[c].filter(function (o) { return !o.settled; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+    var done = by[c].filter(function (o) { return o.settled; });
+    var tot = open.reduce(function (s, o) { return s + Number(o.amount || 0); }, 0);
+    return '<div class="claim" data-c="' + esc(c) + '"><h3><span>' + esc(c) + '</span><span>' + yen(tot) + '</span></h3>' +
+      '<div class="meta">未精算 ' + open.length + '件' + (done.length ? '／精算済み ' + done.length + '件' : '') + '</div>' +
+      open.map(row).join('') +
+      (open.length ? '<div class="acts"><button class="btn p" data-cact="sheet">📄 精算書を作る</button><button class="btn" data-cact="copy">明細をコピー</button><button class="btn" data-cact="settle">入金された（まとめて精算）</button></div><div class="c-out"></div>' : '<p class="meta">未精算はありません</p>') +
+      (done.length ? '<details><summary>精算済み ' + done.length + '件</summary>' + done.map(row).join('') + '</details>' : '') + '</div>';
+  }).join('');
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button[data-cact]'); if (!b) return;
+  var box = b.closest('.claim'), c = box.getAttribute('data-c'), act = b.getAttribute('data-cact');
+  var open = (S.all || []).filter(function (o) { return o.tatekae === c && !o.settled; });
+  if (act === 'copy') {
+    var txt = c + ' 御中　立替金のご請求\n' + open.map(function (o) { return o.date + '　' + (o.payee || '') + '　' + yen(o.amount) + (o.memo ? '（' + o.memo + '）' : ''); }).join('\n') +
+      '\n合計 ' + yen(open.reduce(function (s, o) { return s + Number(o.amount || 0); }, 0));
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast('コピーしました。メールやLINEに貼り付けてください'); }, function () { toast('コピーできませんでした'); });
+    return;
+  }
+  if (act === 'sheet') {
+    b.disabled = true; toast('精算書を作っています…');
+    call('makeClaimSheet', c).then(function (r) {
+      b.disabled = false;
+      box.querySelector('.c-out').innerHTML = '<p><a href="' + esc(r.url) + '" target="_blank" rel="noopener">📄 精算書を開く（' + r.count + '件・' + yen(r.total) + '）</a><br><span class="meta">スプレッドシートの「ファイル→ダウンロード→PDF」でPDFにして送れます。</span></p>';
+    }).catch(function (er) { b.disabled = false; toast(errMsg(er)); });
+    return;
+  }
+  if (act === 'settle') {
+    if (b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = 'もう一度押すと、' + open.length + '件を精算済みにします'; return; }
+    b.disabled = true;
+    call('settleClaims', c, today()).then(function (n) { toast(n + '件を精算済みにしました（仕訳も入りました）'); loadClaims(); })
+      .catch(function (er) { b.disabled = false; toast(errMsg(er)); });
+  }
+});
 
 /* ---------- 銀行の明細 ---------- */
 function onBankFile(e) {
