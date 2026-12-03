@@ -143,7 +143,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
       <small>枠に合わせて撮る → すぐ保存 → お店・金額・日付を自動で読み取り</small>
     </div>
     <input type="file" id="cam" accept="image/*" capture="environment" hidden>
-    <label class="sub">🖼 スマホの写真から選ぶ（複数OK）<input type="file" id="pick" accept="image/*" multiple hidden></label>
+    <label class="sub">🖼 写真・PDFから追加（複数OK）<input type="file" id="pick" accept="image/*,application/pdf,.pdf" multiple hidden></label>
     <div id="pending"></div>
     <h2>今日撮った領収書（黄色＝自動で入れた所。🛡 の項目をその場で入れて「確定」）</h2>
     <div id="past-note"></div>
@@ -177,7 +177,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
     <div class="card">
       <b>銀行の明細を取り込む（みんなの銀行など）</b>
       <p class="meta">明細のCSVファイルを選ぶか、明細の文字を下に貼り付けてください。同じ明細は二重に入りません。取り込むと、金額が同じで日付が近い（前日〜5日後）領収書と自動でつなげます。</p>
-      <label class="sub">📄 CSVファイルを選ぶ<input type="file" id="k-file" accept=".csv,text/csv,text/plain" hidden></label>
+      <label class="sub">📄 明細ファイルを選ぶ（CSV・Excel・PDF）<input type="file" id="k-file" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden></label>
       <textarea id="k-text" rows="4" placeholder="例）2026/12/01　まいばすけっと　-845（1行に1件。出金はそのまま、入金は＋を付ける）"></textarea>
       <button class="btn p" id="k-import">貼り付けた明細を取り込む</button>
     </div>
@@ -244,7 +244,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
 
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbxh_AiQguv3i7kMablZL-oNU7pvU9nLLt071PpdZosGdRGTx6qjZ4oPxja2ydM-tn1u/exec';
-var S = { seq: 1, pending: [], recs: {}, order: [], init: null, all: null, thumbs: {}, view: 'shoot', bf: 'all', bank: null, rot: {}, ev: {}, books: null, key: '', sess: {}, bf: 'all' };
+var S = { seq: 1, pending: [], recs: {}, order: [], init: null, all: null, thumbs: {}, view: 'shoot', bf: 'all', bank: null, rot: {}, ev: {}, books: null, key: '', sess: {}, bf: 'all', enh: {}, bankCtx: null };
 var MAXPX = 1600;
 var LABEL = { date: '日付', time: '時刻', payee: 'お店', amount: '金額', category: '勘定科目', payMethod: '支払方法', invoice: '登録番号', biz: 'どの仕事', people: '人数', partner: '相手（会社名・名前）' };
 var MUST_MEMO = ['交際費', '会議費', '旅費交通費', '諸会費'];
@@ -423,6 +423,7 @@ function openCam() {
     document.body.style.overflow = 'hidden';
     setMode(CAM.mode);
     $('cam-n').textContent = '';
+    if (S.bankCtx) $('cam-hint').textContent = '銀行の出金につなげるレシートを撮ってください';
     var p = $('vid').play(); if (p && p.catch) p.catch(function () {});
   }).catch(function () {
     toast('カメラを使う許可がありません。いつものカメラで撮ります（撮ったあとに枠を合わせます）');
@@ -461,14 +462,48 @@ function camShot() {
   var cv = document.createElement('canvas');
   cv.width = Math.round(r.w * sc); cv.height = Math.round(r.h * sc);
   cv.getContext('2d').drawImage(v, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
-  addPhoto(cv.toDataURL('image/jpeg', 0.88));
+  addPhoto(cv.toDataURL('image/jpeg', 0.88), enhance(cv));
   CAM.n++;
   $('cam-n').textContent = CAM.n + '枚 保存中';
   $('flash').classList.add('on');
   setTimeout(function () { $('flash').classList.remove('on'); }, 150);
 }
-function addPhoto(url) {
-  var it = { qid: S.seq++, status: 'saving', preview: url, data: url.split(',')[1], error: '' };
+function addPdf(f, bid) {
+  if (f.size > 15 * 1024 * 1024) { toast('PDFが大きすぎます（15MBまで）'); return; }
+  var rd = new FileReader();
+  rd.onload = function () {
+    var it = { qid: S.seq++, status: 'saving', preview: '', pdf: true, mime: 'application/pdf', data: String(rd.result).split(',')[1], error: '', bankId: bid || '' };
+    S.pending.unshift(it); upload(it);
+  };
+  rd.readAsDataURL(f);
+}
+/* 文字を読みやすくした画像（白黒・コントラスト強め・くっきり・小さい写真は拡大）。保存はカラーの元画像、読み取りだけこちらを使う */
+function enhance(src) {
+  try {
+    var sc = Math.max(1, Math.min(2, 1800 / Math.max(src.width, src.height)));
+    var c = document.createElement('canvas'); c.width = Math.round(src.width * sc); c.height = Math.round(src.height * sc);
+    var g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
+    var im = g.getImageData(0, 0, c.width, c.height), d = im.data, n = c.width * c.height, W = c.width, i;
+    var L = new Float32Array(n), hist = new Array(256).fill(0);
+    for (i = 0; i < n; i++) { var l = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; L[i] = l; hist[l | 0]++; }
+    var lo = 0, hi = 255, acc = 0;
+    for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.02) { lo = i; break; } }
+    acc = 0;
+    for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
+    var k = 255 / Math.max(30, hi - lo), S2 = new Float32Array(n);
+    for (i = 0; i < n; i++) S2[i] = Math.max(0, Math.min(255, (L[i] - lo) * k));
+    for (i = 0; i < n; i++) {
+      var x = i % W, up = i >= W ? S2[i - W] : S2[i], dn = i + W < n ? S2[i + W] : S2[i], lf = x > 0 ? S2[i - 1] : S2[i], rt = x < W - 1 ? S2[i + 1] : S2[i];
+      var v = Math.max(0, Math.min(255, S2[i] * 1.8 - (up + dn + lf + rt) * 0.2));
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    }
+    g.putImageData(im, 0, 0);
+    return c.toDataURL('image/jpeg', 0.9);
+  } catch (e) { return ''; }
+}
+function addPhoto(url, enh) {
+  var it = { qid: S.seq++, status: 'saving', preview: url, data: url.split(',')[1], error: '', enh: enh ? enh.split(',')[1] : '', bankId: S.bankCtx || '' };
+  S.bankCtx = null;
   S.pending.unshift(it);
   upload(it);
 }
@@ -478,11 +513,14 @@ var CR = { q: [], src: null, img: null, rot: 0, box: null, fit: null, drag: null
 function onFiles(e) {
   var files = Array.prototype.slice.call(e.target.files || []);
   e.target.value = '';
+  var bid = S.bankCtx; S.bankCtx = null;
   files.forEach(function (f) {
-    if (f.type && f.type.indexOf('image/') !== 0) { toast('画像を選んでください'); return; }
+    if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { addPdf(f, bid); bid = null; return; }
+    if (f.type && f.type.indexOf('image/') !== 0) { toast('画像かPDFを選んでください'); return; }
+    f.bankId = bid; bid = null;
     CR.q.push(f);
   });
-  if ($('cropwrap').hidden) nextCrop();
+  if (CR.q.length && $('cropwrap').hidden) nextCrop();
 }
 function nextCrop() {
   var f = CR.q.shift();
@@ -495,7 +533,7 @@ function nextCrop() {
       var cv = document.createElement('canvas');
       cv.width = Math.round(im.width * r); cv.height = Math.round(im.height * r);
       cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-      CR.src = cv; CR.rot = 0;
+      CR.src = cv; CR.rot = 0; CR.curBank = f.bankId || null;
       $('cropwrap').hidden = false;
       document.body.style.overflow = 'hidden';
       $('crop-n').textContent = CR.q.length ? 'あと' + CR.q.length + '枚' : '';
@@ -591,15 +629,18 @@ function cropSave() {
   var cv = document.createElement('canvas');
   cv.width = Math.round(sw * r); cv.height = Math.round(sh * r);
   cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-  addPhoto(cv.toDataURL('image/jpeg', 0.88));
+  if (CR.curBank) S.bankCtx = CR.curBank;
+  addPhoto(cv.toDataURL('image/jpeg', 0.88), enhance(cv));
 }
 
 /* ---------- 保存 → 読み取り ---------- */
 function upload(it) {
   it.status = 'saving'; it.error = ''; renderPending();
-  call('savePhoto', { data: it.data }).then(function (o) {
+  call('savePhoto', { data: it.data, mime: it.mime || 'image/jpeg', bankId: it.bankId || '' }).then(function (o) {
     S.pending.splice(S.pending.indexOf(it), 1);
     o.preview = it.preview;
+    if (it.enh) S.enh[o.id] = it.enh;
+    if (it.bankId) { toast('銀行の出金とつなげました。読み取り中…'); if (S.view === 'bank') setTimeout(loadBank, 4000); }
     putRec(o); S.order.unshift(o.id); S.sess[o.id] = 1;
     if (S.init) S.init.todayCount++;
     renderPending(); renderRecent(); updateCount();
@@ -610,7 +651,8 @@ function upload(it) {
 function readOne(id) {
   var o = S.recs[id]; if (!o) return;
   o.reading = true; refresh(id);
-  call('readReceipt', id).then(function (r) {
+  call('readReceipt', id, S.enh[id] || '').then(function (r) {
+    delete S.enh[id];
     r.reading = false; r.justRead = true;
     putRec(r); refresh(id); updateCount();
     if (!goodRead(r) && !S.rot[id]) {
@@ -693,6 +735,36 @@ function loadEvents(list) {
 }
 function toMin(t) { var m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; }
 /* レシートの時刻に近い予定を、目的（メモ）に自動で入れる（黄色。違えば消してOK） */
+function bizFrom(t) {
+  if (/不動産|物件|内見|内覧|賃貸|売買|仲介|土地|マンション/.test(t)) return '不動産';
+  if (/補助金|助成金|事業再構築|ものづくり補助/.test(t)) return '補助金営業代行';
+  if (/【EDIN】|EDIN|SNS|YouTube|ユーチューブ|インフルエンサー|マーケ|動画|Instagram|インスタ|TikTok|広告|PR/i.test(t)) return 'マーケ営業代行';
+  return '';
+}
+function partnerFrom(e) {
+  if (e.partner) return e.partner;
+  var t = String(e.title || '');
+  var m = t.match(/[｜|]([^｜|（(]+)[（(]([^）)]+)[）)]/);
+  if (m) return m[1].trim() + ' ' + m[2].trim();
+  m = t.match(/([^\s｜|【】]{1,20})[様さん]/);
+  if (m) return m[1] + (/様$/.test(m[0]) ? '様' : 'さん');
+  var g = (e.guests || [])[0];
+  if (g && !/gmail|icloud|yahoo|outlook|hotmail/i.test(g)) return g.split('@')[1].replace(/\.(co\.jp|jp|com|net|inc)$/, '');
+  return '';
+}
+/* 予定を領収書に入れる（目的・相手・人数・仕事・科目）。自動で入れた所は黄色。あとで直してOK */
+function applyEvent(o, e, auto) {
+  var mark = function (k) { if (auto) { o.auto = o.auto || []; if (o.auto.indexOf(k) < 0) o.auto.push(k); } else if (o.auto && o.auto.indexOf(k) >= 0) o.auto.splice(o.auto.indexOf(k), 1); };
+  var purpose = e.title.replace(/【[^】]*】/g, '').replace(/[｜|]\s*Meet\s*$/i, '').replace(/[｜|]/g, ' ').trim();
+  o.memo = purpose + (e.summary ? '：' + e.summary : ''); mark('memo');
+  var p = partnerFrom(e); if (p && !o.partner) { o.partner = p; mark('partner'); }
+  if (!o.people && e.guests && e.guests.length && FOOD.indexOf(o.category) >= 0) { o.people = String(e.guests.length + 1); mark('people'); }
+  var bz = bizFrom(e.title + ' ' + (e.summary || '')); if (bz && !o.biz) { o.biz = bz; mark('biz'); }
+  var c = suggestFromEvent(e.title);
+  if (c && (!o.category || (o.auto || []).indexOf('category') >= 0)) { o.category = c; mark('category'); o.reason = '予定「' + purpose + '」から' + c + 'を提案'; }
+  if (!o.category && FOOD.indexOf(o.category) < 0 && /カフェ|喫茶|珈琲|コーヒー|スターバックス|ドトール|タリーズ|コメダ|ルノアール/.test(o.payee || '')) { o.category = '会議費'; mark('category'); }
+  o.evAuto = e.time + ' ' + e.title;
+}
 function autoFromEvent(o) {
   if (o.status === '確定' || String(o.memo || '').trim() || o.evTried) return;
   o.evTried = true;
@@ -703,9 +775,14 @@ function autoFromEvent(o) {
     var st = toMin(e.time), en = e.end ? toMin(e.end) : st + 60;
     if (t >= st - 30 && t <= en + 90) { var df = Math.abs(t - st); if (df < bd) { bd = df; best = e; } }
   });
-  if (!best) return;
-  o.memo = best.title; o.auto = (o.auto || []).concat(['memo']); o.evAuto = best.time + ' ' + best.title;
-  if (!o.category) { var c = suggestFromEvent(best.title); if (c) { o.category = c; o.auto.push('category'); o.reason = '予定「' + best.title + '」から' + c + 'を提案'; } }
+  if (best) applyEvent(o, best, true);
+}
+function shiftDay(d, n) { var x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+function loadEventsFor(d, id) {
+  if (!d) return;
+  if (S.ev[d]) { refresh(id); return; }
+  S.ev[d] = null; refresh(id);
+  call('getEvents', d).then(function (evs) { S.ev[d] = evs || []; refresh(id); }).catch(function () { S.ev[d] = []; refresh(id); });
 }
 function suggestFromEvent(t) {
   if (/会食|懇親|飲み会|交流会|食事会|忘年会|新年会/.test(t)) return '交際費';
@@ -720,7 +797,7 @@ function renderPending() {
     var st = it.status === 'failed'
       ? '<span class="chip c-ng">保存できませんでした</span> <button class="btn p" data-act="retry" data-q="' + it.qid + '">もう一度</button><div class="meta">' + esc(it.error) + '</div>'
       : '<span class="chip c-mut">' + (it.status === 'saving' ? '保存中…（画面を閉じないで）' : '準備中…') + '</span>';
-    return '<div class="card"><div class="top"><div class="thumb">' + (it.preview ? '<img src="' + it.preview + '">' : '') + '</div><div class="head">' + st + '</div></div></div>';
+    return '<div class="card"><div class="top"><div class="thumb">' + (it.preview ? '<img src="' + it.preview + '">' : (it.pdf ? '📄 PDF' : '')) + '</div><div class="head">' + st + '</div></div></div>';
   }).join('');
 }
 function needMemo(o) { return MUST_MEMO.indexOf(o.category) >= 0 && !String(o.memo || '').trim(); }
@@ -745,11 +822,15 @@ function cardHtml(o) {
   if (o.readError) st += '<div class="meta" style="color:#c0392b">読み取りエラー：' + esc(o.readError) + '</div>';
   var info = esc((o.date || '') + (o.time ? ' ' + o.time : '')) + (o.amount ? '　<b>' + yen(o.amount) + '</b>' : '');
   var dis = o.reading ? ' disabled' : '';
-  var evs = (o.status !== '確定' && S.ev[o.date]) || [];
+  var evd = o.evDate || o.date;
+  var evs = (o.status !== '確定' && S.ev[evd]) || [];
   var evHtml = (o.evAuto && o.status !== '確定' ? '<div class="meta">📅 レシートの時刻に近い予定「' + esc(o.evAuto) + '」を目的に入れました（違えば直してください）</div>' : '') +
-    (evs.length ? '<div class="evs"><span class="meta">📅 この日の予定（押すとメモに入ります）</span>' + evs.map(function (ev) {
-    return '<button class="ev" data-act="ev" data-t="' + esc(ev.title) + '">' + esc(ev.time + ' ' + ev.title) + '</button>';
-  }).join('') + '</div>' : '');
+    (o.status !== '確定' ? '<div class="evs"><span class="meta">📅 ' + (evd === o.date ? 'この日' : esc(evd.slice(5).replace('-', '/'))) + 'の予定（押すと目的・相手・仕事が入ります）</span>' +
+      (S.ev[evd] === null ? '<span class="meta">読み込み中…</span>' : (evs.length ? evs.map(function (ev, i) {
+        return '<button class="ev" data-act="ev" data-i="' + i + '">' + esc(ev.time + ' ' + ev.title) + '</button>';
+      }).join('') : '<span class="meta">予定なし</span>')) +
+      '<div class="evs"><button class="btn" data-act="evprev">◀ 前の日</button>' + (evd !== o.date ? '<button class="btn" data-act="evback">レシートの日</button>' : '') +
+      '<input type="date" data-evd="1" value="' + esc(evd) + '" style="font-size:14px;padding:5px;border:1px solid var(--line);border-radius:6px"></div></div>' : '');
   return '<div class="card ' + (o.status === '確定' ? 'done' : 'need') + '" id="c-' + esc(o.id) + '" data-id="' + esc(o.id) + '">' +
     '<div class="top"><a class="thumb" data-th="' + esc(o.fileId) + '" href="' + esc(o.url) + '" target="_blank" rel="noopener">' + img + '</a>' +
     '<div class="head">' + st + '<div>' + info + '</div><div>' + esc(o.payee) + '</div>' +
@@ -866,6 +947,11 @@ function loadThumbs(list) {
 /* ---------- 入力・ボタン ---------- */
 function onInput(e) {
   var t = e.target;
+  if (t.getAttribute && t.getAttribute('data-evd')) {
+    if (e.type !== 'change') return;
+    var cx = t.closest('.card'), ox = cx && S.recs[cx.getAttribute('data-id')]; if (!ox || !t.value) return;
+    ox.evDate = t.value; loadEventsFor(t.value, ox.id); return;
+  }
   if (t.getAttribute && (t.getAttribute('data-tk') || t.getAttribute('data-evid'))) {
     if (e.type !== 'change') return;
     var cd = t.closest('.card'), ob = cd && S.recs[cd.getAttribute('data-id')]; if (!ob) return;
@@ -894,11 +980,12 @@ function onClick(e) {
   var id = card.getAttribute('data-id'), o = S.recs[id];
   if (!o) return;
   if (act === 'ev') {
-    var t = b.getAttribute('data-t');
-    o.memo = o.memo && o.memo.indexOf(t) < 0 ? o.memo + '／' + t : (o.memo || t);
-    if (!o.category) { var c = suggestFromEvent(t); if (c) { o.category = c; o.reason = '予定「' + t + '」から' + c + 'を提案'; } }
+    var ev = (S.ev[o.evDate || o.date] || [])[Number(b.getAttribute('data-i'))];
+    if (ev) { o.memo = ''; applyEvent(o, ev, true); }
     refresh(id); return;
   }
+  if (act === 'evprev') { o.evDate = shiftDay(o.evDate || o.date, -1); loadEventsFor(o.evDate, id); return; }
+  if (act === 'evback') { o.evDate = ''; refresh(id); return; }
   if (act === 'qp') { var pv = b.getAttribute('data-v'); o.memo = o.memo ? (o.memo.indexOf(pv) < 0 ? pv + '／' + o.memo : o.memo) : pv; refresh(id); return; }
   if (act === 'qn') { o.people = b.getAttribute('data-v'); refresh(id); return; }
   if (act === 'qa') { o.partner = b.getAttribute('data-v'); refresh(id); return; }
@@ -1001,6 +1088,18 @@ function renderBook() {
   loadThumbs(list); loadEvents(list); evThumbs(list);
 }
 
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('button[data-bact]'); if (!b) return;
+  var act = b.getAttribute('data-bact'), bid = b.getAttribute('data-b');
+  if (act === 'cam') { S.bankCtx = bid; S.view = 'shoot'; showView('shoot'); openCam(); return; }
+  if (act === 'pick') { S.bankCtx = bid; $('pick').click(); return; }
+  if (act === 'priv' || act === 'unpriv') {
+    b.disabled = true;
+    call('setBankNote', bid, act === 'priv' ? '私用' : '').then(function (list) { S.bank = list; renderBank(); toast(act === 'priv' ? '私用にしました' : '戻しました'); })
+      .catch(function (er) { b.disabled = false; toast(errMsg(er)); });
+  }
+});
+
 /* ---------- 請求（立替）のまとめ ---------- */
 function updateTkList() {
   var seen = {}, out = ['EDIN', 'Givez'];
@@ -1060,6 +1159,15 @@ function onBankFile(e) {
   var f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
+  if (/\.(xlsx?|pdf)$/i.test(f.name) || /pdf|sheet|excel/i.test(f.type)) {
+    var rb = new FileReader();
+    rb.onload = function () {
+      toast('ファイルを読み込み中…（Excel・PDFは少し時間がかかります）');
+      call('importBankFile', String(rb.result).split(',')[1], f.name, f.type).then(afterBankImport).catch(function (e) { toast(errMsg(e)); });
+    };
+    rb.readAsDataURL(f);
+    return;
+  }
   var rd = new FileReader();
   rd.onload = function () {
     var txt;
@@ -1076,9 +1184,13 @@ function importBankText(txt) {
   call('importBank', txt).then(function (r) {
     $('k-import').disabled = false;
     $('k-text').value = '';
-    toast(r.added + '件取り込みました' + (r.skipped ? '（重複' + r.skipped + '件は除外）' : '') + '／領収書とつながった：' + r.matched + '件');
-    loadBank();
+    afterBankImport(r);
   }).catch(function (e) { $('k-import').disabled = false; toast(errMsg(e)); });
+}
+function afterBankImport(r) {
+  toast(r.added + '件取り込みました' + (r.skipped ? '（重複' + r.skipped + '件は除外）' : '') + '／領収書とつながった：' + r.matched + '件。レシートが無い出金は📷で撮ってください');
+  loadBank();
+  setTimeout(function () { var x = $('k-ng'); if (x) x.scrollIntoView({ behavior: 'smooth' }); }, 1500);
 }
 function loadBank() {
   $('k-ng').innerHTML = '<p class="meta">読み込み中…</p>';
@@ -1096,7 +1208,7 @@ function renderBank() {
   $('k-month').innerHTML = ms.map(function (m) { return '<option value="' + m + '"' + (m === cur ? ' selected' : '') + '>' + m.replace('-', '年') + '月</option>'; }).join('') || '<option value="">データなし</option>';
   var m = $('k-month').value;
   var outs = B.filter(function (b) { return b.out && b.date.slice(0, 7) === m; });
-  var ok = outs.filter(function (b) { return b.rid; }), ng = outs.filter(function (b) { return !b.rid; });
+  var ok = outs.filter(function (b) { return b.rid; }), priv = outs.filter(function (b) { return !b.rid && b.note; }), ng = outs.filter(function (b) { return !b.rid && !b.note; });
   var sum = function (a) { return a.reduce(function (s, b) { return s + b.out; }, 0); };
   var md = function (d) { return esc(String(d || '').slice(5).replace('-', '月')) + '日'; };
   var row = function (l, r) { return '<div class="row"><span>' + l + '</span><b>' + r + '</b></div>'; };
@@ -1106,9 +1218,13 @@ function renderBank() {
     return;
   }
   $('k-total').innerHTML = '<div class="meta">' + esc(m.replace('-', '年')) + '月の出金</div><div class="big">' + yen(sum(outs)) + '</div>' +
-    '<div class="meta">' + outs.length + '件／領収書あり ' + ok.length + '件／<b style="color:#8a6500">領収書なし ' + ng.length + '件（' + yen(sum(ng)) + '）</b></div>';
-  $('k-ng').innerHTML = ng.length ? ng.map(function (b) { return row(md(b.date) + '　' + esc(b.desc), yen(b.out)); }).join('') +
-    '<p class="meta">仕事の出金なら、領収書を撮って追加してください（金額と日付が合えば自動でつながります）。私用なら気にしなくてOKです。</p>' : '<p class="meta">ありません</p>';
+    '<div class="meta">' + outs.length + '件／領収書あり ' + ok.length + '件／<b style="color:#8a6500">領収書なし ' + ng.length + '件（' + yen(sum(ng)) + '）</b>' + (priv.length ? '／私用 ' + priv.length + '件' : '') + '</div>';
+  $('k-ng').innerHTML = (ng.length ? ng.map(function (b) {
+    return '<div class="row" style="flex-wrap:wrap"><span>' + md(b.date) + '　' + esc(b.desc) + '</span><b>' + yen(b.out) + '</b>' +
+      '<div class="acts" style="flex-basis:100%;margin-top:4px"><button class="btn p" data-bact="cam" data-b="' + esc(b.id) + '">📷 レシートを撮る</button>' +
+      '<button class="btn" data-bact="pick" data-b="' + esc(b.id) + '">🖼 写真・PDF</button><button class="btn" data-bact="priv" data-b="' + esc(b.id) + '">私用（レシート不要）</button></div></div>';
+  }).join('') + '<p class="meta">仕事の出金は 📷 で撮ると、日付・金額・内容が入った状態でこの出金につながります。</p>' : '<p class="meta">ありません 🎉</p>') +
+    (priv.length ? '<details><summary>私用にした出金 ' + priv.length + '件</summary>' + priv.map(function (b) { return '<div class="row"><span>' + md(b.date) + '　' + esc(b.desc) + '</span><span>' + yen(b.out) + ' <button class="btn" data-bact="unpriv" data-b="' + esc(b.id) + '">戻す</button></span></div>'; }).join('') + '</details>' : '');
   $('k-ok').innerHTML = ok.length ? ok.map(function (b) {
     var o = S.recs[b.rid] || {};
     return row(md(b.date) + '　' + esc(o.payee || b.desc) + (o.category ? ' <span class="chip c-mut">' + esc(o.category) + '</span>' : ''), yen(b.out));
