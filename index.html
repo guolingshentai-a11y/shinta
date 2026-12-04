@@ -146,7 +146,7 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
     <input type="file" id="cam" accept="image/*" capture="environment" hidden>
     <label class="sub">🖼 写真・PDFから追加（複数OK）<input type="file" id="pick" accept="image/*,application/pdf,.pdf" multiple hidden></label>
     <div id="pending"></div>
-    <h2>今日撮った領収書（黄色＝自動で入れた所。🛡 の項目をその場で入れて「確定」）</h2>
+    <h2>今日撮った領収書（撮るだけで登録されます。予定・仕事・科目は自動。直すのは月末に「履歴」でOK）</h2>
     <div id="past-note"></div>
     <div id="recent"><p class="meta">読み込み中…</p></div>
     <div class="links"><a id="lnk-folder" target="_blank" rel="noopener">写真のフォルダ</a><a id="lnk-sheet" target="_blank" rel="noopener">帳簿（スプレッドシート）</a></div>
@@ -220,14 +220,14 @@ textarea{width:100%;font-size:14px;padding:7px;border:1px solid var(--line);bord
   <div id="frame" class="tall"></div>
   <div id="flash"></div>
   <div class="camtop"><button id="cam-close">✓ 終わる</button><span id="cam-hint">レシートを枠に合わせて、文字がまっすぐになるように</span></div>
-  <div class="cambar"><button class="txt" id="cam-orient">↔ 横長の枠</button><button class="shutter" id="cam-shot" aria-label="撮る"></button><span id="cam-n"></span></div>
+  <div class="cambar"><button class="txt" id="cam-orient">↔ 横の領収書</button><button class="shutter" id="cam-shot" aria-label="撮る"></button><span id="cam-n"></span></div>
 </div>
 
 <div id="cropwrap" hidden>
   <div class="croptop"><span>白い枠をレシートに合わせてください（緑の角を動かせます）</span><span id="crop-n"></span></div>
   <div id="crop-area"><canvas id="crop-cv"></canvas><div id="cbox"><i data-h="tl"></i><i data-h="tr"></i><i data-h="bl"></i><i data-h="br"></i></div></div>
   <div class="cropbar">
-    <button class="txt" id="crop-rot">↻ 向きを回す</button><button class="txt" id="crop-full">写真全体</button><button class="txt" id="crop-skip">やめる</button>
+    <button class="txt" id="crop-rot">↻ 向きを回す</button><button class="txt" id="crop-full">写真全体</button><button class="txt" id="crop-turn">↔ 枠を縦横</button><button class="txt" id="crop-skip">やめる</button>
     <button class="ok" id="crop-ok">この枠で保存</button>
   </div>
 </div>
@@ -353,10 +353,15 @@ window.addEventListener('load', function () {
   $('open-cam').onclick = openCam;
   $('cam-close').onclick = closeCam;
   $('cam-shot').onclick = camShot;
-  $('cam-orient').onclick = function () { setMode(CAM.mode === 'tall' ? 'wide' : 'tall'); };
+  $('cam-orient').onclick = function () { CAM.manual = true; setMode(CAM.mode === 'tall' ? 'wide' : 'tall'); };
   $('crop-rot').onclick = function () { CR.rot = (CR.rot + 90) % 360; drawCrop('auto'); };
   $('crop-full').onclick = function () { CR.box = { x: 0, y: 0, w: 1, h: 1 }; placeBox(); };
   $('crop-skip').onclick = nextCrop;
+  $('crop-turn').onclick = function () {
+    var F = CR.fit, b = CR.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2, pw = b.w * F.w, ph = b.h * F.h;
+    var nw = Math.min(1, ph / F.w), nh = Math.min(1, pw / F.h);
+    CR.box = { x: Math.max(0, Math.min(1 - nw, cx - nw / 2)), y: Math.max(0, Math.min(1 - nh, cy - nh / 2)), w: nw, h: nh }; placeBox();
+  };
   $('crop-ok').onclick = function () { cropSave(); nextCrop(); };
   $('crop-area').addEventListener('pointerdown', cropDown);
   window.addEventListener('pointermove', cropMove, { passive: false });
@@ -426,12 +431,27 @@ function openCam() {
     $('cam-n').textContent = '';
     if (S.bankCtx) $('cam-hint').textContent = '銀行の出金につなげるレシートを撮ってください';
     var p = $('vid').play(); if (p && p.catch) p.catch(function () {});
+    CAM.manual = false; CAM.votes = 0; clearInterval(CAM.tm); CAM.tm = setInterval(autoOrient, 700);
   }).catch(function () {
     toast('カメラを使う許可がありません。いつものカメラで撮ります（撮ったあとに枠を合わせます）');
     $('cam').click();
   });
 }
+/* 横長の領収書が映ったら、自動で横の枠にする（逆も） */
+function autoOrient() {
+  var v = $('vid'); if (!CAM.stream || CAM.manual || !v.videoWidth) return;
+  try {
+    var r = 160 / Math.max(v.videoWidth, v.videoHeight), c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * r); c.height = Math.round(v.videoHeight * r);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    var b = detectBox(c); if (b.x === 0.04 && b.w === 0.92) { CAM.votes = 0; return; }
+    var asp = (b.w * c.width) / (b.h * c.height), want = asp > 1.2 ? 'wide' : (asp < 0.85 ? 'tall' : CAM.mode);
+    if (want === CAM.mode) { CAM.votes = 0; return; }
+    if (++CAM.votes >= 2) { CAM.votes = 0; setMode(want); }
+  } catch (e) {}
+}
 function closeCam() {
+  clearInterval(CAM.tm);
   if (CAM.stream) CAM.stream.getTracks().forEach(function (t) { t.stop(); });
   CAM.stream = null;
   $('vid').srcObject = null;
@@ -442,7 +462,7 @@ function closeCam() {
 function setMode(m) {
   CAM.mode = m;
   $('frame').className = m;
-  $('cam-orient').textContent = m === 'tall' ? '↔ 横長の枠' : '↕ 縦長の枠';
+  $('cam-orient').textContent = m === 'tall' ? '↔ 横の領収書' : '↕ 縦のレシート';
   $('cam-hint').textContent = m === 'tall' ? 'レシートを枠に合わせて、文字がまっすぐになるように' : '横長の領収書（手書きなど）を枠に合わせてください';
 }
 function frameRect() {
@@ -658,9 +678,10 @@ function readOne(id) {
     putRec(r); refresh(id); updateCount();
     if (!goodRead(r) && !S.rot[id]) {
       S.rot[id] = 1;
-      return autoRotate(id).then(function () { var x = S.recs[id]; if (x && !CAM.stream) toast(readResult(x).t); });
+      return autoRotate(id).then(function () { var x = S.recs[id]; if (x && !CAM.stream) toast(readResult(x).t); autoPipeline(id); });
     }
     if (!CAM.stream) toast(readResult(r).t);
+    autoPipeline(id);
   }).catch(function (e) {
     o.reading = false; o.readError = errMsg(e); refresh(id);
   });
@@ -730,6 +751,7 @@ function loadEvents(list) {
     call('getEvents', d).then(function (evs) {
       S.ev[d] = evs || [];
       Object.keys(S.recs).forEach(function (id) { if (S.recs[id].date === d) autoFromEvent(S.recs[id]); });
+      Object.keys(S.recs).forEach(function (id) { if (S.recs[id].date === d && S.recs[id].waitEv) autoPipeline(id); });
       Object.keys(S.recs).forEach(function (id) { if (S.recs[id].date === d && S.recs[id].status !== '確定') refresh(id); });
     }).catch(function () { S.ev[d] = []; });
   });
@@ -747,8 +769,8 @@ function partnerFrom(e) {
   var t = String(e.title || '');
   var m = t.match(/[｜|]([^｜|（(]+)[（(]([^）)]+)[）)]/);
   if (m) return m[1].trim() + ' ' + m[2].trim();
-  m = t.match(/([^\s｜|【】]{1,20})[様さん]/);
-  if (m) return m[1] + (/様$/.test(m[0]) ? '様' : 'さん');
+  m = t.match(/([^\s｜|【】　]{1,20}?)(様|さん)/);
+  if (m) return m[1] + m[2];
   var g = (e.guests || [])[0];
   if (g && !/gmail|icloud|yahoo|outlook|hotmail/i.test(g)) return g.split('@')[1].replace(/\.(co\.jp|jp|com|net|inc)$/, '');
   return '';
@@ -769,14 +791,46 @@ function applyEvent(o, e, auto) {
 function autoFromEvent(o) {
   if (o.status === '確定' || String(o.memo || '').trim() || o.evTried) return;
   o.evTried = true;
-  var t = toMin(o.time); if (t < 0) return;
+  var t = toMin(o.time);
   var best = null, bd = 1e9;
-  (S.ev[o.date] || []).forEach(function (e) {
-    if (e.time === '終日') return;
+  var evs = (S.ev[o.date] || []).filter(function (e) { return e.time !== '終日' && !SKIP_EV.test(e.title || ''); });
+  if (t >= 0) evs.forEach(function (e) {
     var st = toMin(e.time), en = e.end ? toMin(e.end) : st + 60;
-    if (t >= st - 30 && t <= en + 90) { var df = Math.abs(t - st); if (df < bd) { bd = df; best = e; } }
+    var pre = TAXI.test(o.payee || '') || o.category === '旅費交通費' ? 120 : 30;
+    if (t >= st - pre && t <= en + 90) { var df = Math.abs(t - st); if (df < bd) { bd = df; best = e; } }
   });
+  if (!best && evs.length) {
+    /* 時刻が読めない・合う予定が無いとき：その日の「仕事っぽい」予定でいちばん可能性が高いもの */
+    var sc = function (e) { var x = e.title + ' ' + (e.summary || ''); return (BIZ_EV.test(x) ? 3 : 0) + (BIZ_WEAK.test(x) ? 1 : 0) + (e.summary ? 1 : 0) + (e.partner ? 1 : 0); };
+    best = evs.slice().sort(function (a, b) { return sc(b) - sc(a); })[0];
+    if (sc(best) === 0 && evs.length > 1) best = null; else if (best) o.evGuess = true;
+  }
   if (best) applyEvent(o, best, true);
+}
+var SKIP_EV = /【移動】|^移動|【個人】|朝礼|活動ログ|1on1|ランチ休憩|休み|ブロック|予定なし/;
+var BIZ_EV = /電通|博報堂|ADK|サイバー|代理店|会食|交流会|懇親|商談|打ち合わせ|打合せ|提案|紹介|MTG|セミナー|EDIN|Givez|【CR】|CrewRobotics/i;
+var BIZ_WEAK = /様|社|イベント|ラグビー|会$/;
+var TAXI = /タクシー|交通|自動車|無線|ハイヤー|運賃/;
+/* 撮った瞬間：予定と紐づけ → 仕事・科目を自動で入れて、そのまま保存（直すのは月末でOK） */
+function autoDefaults(o) {
+  var mark = function (k) { o.auto = o.auto || []; if (o.auto.indexOf(k) < 0) o.auto.push(k); };
+  if (!o.biz) { o.biz = 'マーケ営業代行'; mark('biz'); }
+  if (!o.category && TAXI.test(o.payee || '')) { o.category = '旅費交通費'; mark('category'); }
+}
+function autoPipeline(id) {
+  var o = S.recs[id]; if (!o || o.status === '確定' || o.autoSaved) return;
+  if (o.date && (S.ev[o.date] === undefined || S.ev[o.date] === null)) { o.waitEv = true; loadEvents([o]); return; }
+  o.waitEv = false;
+  if (o.date) autoFromEvent(o);
+  autoDefaults(o);
+  o.autoSaved = true;
+  var v = { id: id, date: o.date, payee: o.payee, amount: o.amount, category: o.category, payMethod: o.payMethod, memo: o.memo,
+    auto: o.auto || [], confirm: false, unconfirm: false, biz: o.biz || '', partner: o.partner || '', people: o.people || '', tatekae: o.tatekae || '', settled: o.settled || '' };
+  call('updateMeta', v).then(function (r) {
+    var cur = S.recs[id]; r.reason = cur.reason; r.evAuto = cur.evAuto; r.evGuess = cur.evGuess; r.autoSaved = true; r.evTried = true; r.open = cur.open;
+    putRec(r); refresh(id);
+  }).catch(function () { o.autoSaved = false; refresh(id); });
+  refresh(id);
 }
 function shiftDay(d, n) { var x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
 function loadEventsFor(d, id) {
@@ -809,7 +863,21 @@ function fieldHtml(o, k, inner, wide) {
   var label = k === 'memo' ? (MUST_MEMO.indexOf(o.category) >= 0 ? '誰と・何の用事か（必須）' : 'メモ（誰と・何の用事か）') : LABEL[k];
   return '<div class="' + cls + '">' + esc(label) + inner + '</div>';
 }
+function miniHtml(o) {
+  var img = o.preview ? '<img src="' + o.preview + '">' : (S.thumbs[o.fileId] ? '<img src="data:image/png;base64,' + S.thumbs[o.fileId] + '">' : '');
+  var st = o.reading ? '<span class="chip c-mut">' + (o.rotating ? '向きを変えて読み直し中…' : '読み取り中…') + '</span>'
+    : (o.status === '確定' ? '<span class="chip c-ok">✓ 確定</span>' : (o.read || o.autoSaved ? '<span class="chip c-ok">✓ 登録済み（月末に確認）</span>' : '<span class="chip c-mut">保存しました・読み取り待ち</span>'));
+  if (o.readError) st += '<div class="meta" style="color:#c0392b">読み取りエラー：' + esc(o.readError) + '</div>';
+  var tags = [o.category, o.biz, o.tatekae ? '立替：' + o.tatekae : ''].filter(Boolean).map(function (x) { return '<span class="chip c-mut">' + esc(x) + '</span>'; }).join('');
+  var what = [o.memo, o.partner].filter(Boolean).join('／');
+  return '<div class="card mini ' + (o.status === '確定' ? 'done' : 'need') + '" id="c-' + esc(o.id) + '" data-id="' + esc(o.id) + '">' +
+    '<div class="top"><a class="thumb" data-th="' + esc(o.fileId) + '" href="' + esc(o.url) + '" target="_blank" rel="noopener">' + img + '</a>' +
+    '<div class="head">' + st + '<div>' + esc((o.date || '') + (o.time ? ' ' + o.time : '')) + (o.amount ? '　<b>' + yen(o.amount) + '</b>' : '') + '</div>' +
+    '<div>' + esc(o.payee || '') + '</div><div>' + tags + '</div>' + (what ? '<div class="meta">📅 ' + esc(what) + '</div>' : '') +
+    '<div class="acts"><button class="btn" data-act="open">✏️ 開いて直す</button>' + (o.status !== '確定' && o.read ? '<button class="btn p" data-act="confirm">✓ このまま確定</button>' : '') + '</div></div></div></div>';
+}
 function cardHtml(o) {
+  if (!o.open) return miniHtml(o);
   var I = S.init || { categories: [], payMethods: [] };
   var img = o.preview ? '<img src="' + o.preview + '">' : (S.thumbs[o.fileId] ? '<img src="data:image/png;base64,' + S.thumbs[o.fileId] + '">' : '');
   var st;
@@ -825,7 +893,7 @@ function cardHtml(o) {
   var dis = o.reading ? ' disabled' : '';
   var evd = o.evDate || o.date;
   var evs = (o.status !== '確定' && S.ev[evd]) || [];
-  var evHtml = (o.evAuto && o.status !== '確定' ? '<div class="meta">📅 レシートの時刻に近い予定「' + esc(o.evAuto) + '」を目的に入れました（違えば直してください）</div>' : '') +
+  var evHtml = (o.evAuto && o.status !== '確定' ? '<div class="meta">📅 ' + (o.evGuess ? 'この日の予定から' : 'レシートの時刻に近い予定') + '「' + esc(o.evAuto) + '」を目的に入れました（違えば直してください）</div>' : '') +
     (o.status !== '確定' ? '<div class="evs"><span class="meta">📅 ' + (evd === o.date ? 'この日' : esc(evd.slice(5).replace('-', '/'))) + 'の予定（押すと目的・相手・仕事が入ります）</span>' +
       (S.ev[evd] === null ? '<span class="meta">読み込み中…</span>' : (evs.length ? evs.map(function (ev, i) {
         return '<button class="ev" data-act="ev" data-i="' + i + '">' + esc(ev.time + ' ' + ev.title) + '</button>';
@@ -855,7 +923,7 @@ function cardHtml(o) {
       ? '<button class="btn" data-act="save"' + dis + '>保存</button><button class="btn" data-act="unconfirm"' + dis + '>確定を外す</button>'
       : '<button class="btn p" data-act="confirm"' + dis + '>確定</button><button class="btn" data-act="save"' + dis + '>保存</button>') +
     '<button class="btn" data-act="rot"' + dis + '>↻ 回して読む</button>' +
-    '<button class="btn d" data-act="del"' + dis + '>削除</button></div></div>';
+    '<button class="btn d" data-act="del"' + dis + '>削除</button><button class="btn" data-act="close">▲ 閉じる</button></div></div>';
 }
 function quickHtml(o, dis) {
   if (o.status === '確定' || o.category === '経費にしない') return '';
@@ -987,6 +1055,8 @@ function onClick(e) {
   var card = b.closest('.card'); if (!card) return;
   var id = card.getAttribute('data-id'), o = S.recs[id];
   if (!o) return;
+  if (act === 'open') { o.open = true; refresh(id); return; }
+  if (act === 'close') { o.open = false; refresh(id); return; }
   if (act === 'ev') {
     var ev = (S.ev[o.evDate || o.date] || [])[Number(b.getAttribute('data-i'))];
     if (ev) { o.memo = ''; applyEvent(o, ev, true); }
@@ -1005,6 +1075,7 @@ function onClick(e) {
   if (act === 'settle') { o.settled = today(); act = 'save'; }
   if (act === 'rot') { rotateRead(id, 90).then(function (r) { if (r) toast(readResult(r).t); }); return; }
   if (act === 'save' || act === 'confirm' || act === 'unconfirm') {
+    if (act === 'confirm') o.open = true;
     if (act === 'confirm' && (!o.date || !Number(o.amount))) { toast('日付と金額を入れてから確定してください'); return; }
     if (act === 'confirm' && !o.category) { toast('勘定科目を選んでください（私用なら「経費にしない」）'); return; }
     if (act === 'confirm' && o.category !== '経費にしない' && auditMiss(o).length) { toast('あと「' + auditMiss(o).join('・') + '」を入れてから確定してください（税務調査対策）'); refresh(id); return; }
@@ -1015,7 +1086,7 @@ function onClick(e) {
       biz: o.biz || '', partner: o.partner || '', people: o.people || '', tatekae: o.tatekae || '', settled: o.settled || '' };
     b.disabled = true; b.textContent = '保存中…';
     call('updateMeta', v).then(function (r) {
-      r.reason = act === 'confirm' ? '' : o.reason;
+      r.reason = act === 'confirm' ? '' : o.reason; r.open = act !== 'confirm'; r.autoSaved = true;
       putRec(r); refresh(id); updateCount();
       if (S.view === 'book') renderBook();
       toast(act === 'confirm' ? '確定しました ✓（仕訳も作りました）' : (v.settled && !o.wasSettled ? '精算済みにしました（立替金が戻った仕訳を作りました）' : '保存しました'));
